@@ -73,3 +73,12 @@ uvicorn space.app:app --host 0.0.0.0 --port 7860
 | `tools/run_robust.sh` | test | runs and scores a list of test objects |
 | `viewer/` | - | three.js replay viewer and product models |
 | `space/` | - | web service for the shareable link |
+
+## Shareable link (Hugging Face Space)
+
+`.github/workflows/deploy-space.yml` publishes this repo to a Hugging Face Space
+(Docker SDK, free CPU hardware) on every push to `main`. It needs one repository
+secret, `HF_TOKEN`, a Hugging Face token with write access; the Space is
+`<your HF user>/hangar-scan` unless a repository variable `HF_SPACE` names another.
+The Space serves `space/app.py`: upload an STL, the run starts in the background,
+and the page links to the PLY, the run report and the 3D replay when done.

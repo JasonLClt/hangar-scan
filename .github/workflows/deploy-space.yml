@@ -1,0 +1,21 @@
+# Publishes this repo to the Hugging Face Space that serves the judges'
+# shareable link. Needs one repository secret, HF_TOKEN (a Hugging Face token
+# with write access). Without it the job does nothing.
+name: Deploy to Hugging Face Space
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "huggingface_hub>=0.24"
+      - env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: python tools/deploy_space.py
