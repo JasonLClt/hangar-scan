@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hangar Scan - run __JOB__</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ body{margin:0;background:#0e1116;color:#d7dde6;font:15px/1.5 ui-sans-serif,system-ui,sans-serif}
+ main{max-width:900px;margin:40px auto;padding:0 20px}
+ .card{background:#161b22;border:1px solid #2b3340;border-radius:10px;padding:18px;margin-top:16px}
+ pre{background:#0b0e12;border:1px solid #2b3340;border-radius:8px;padding:12px;max-height:360px;overflow:auto;font-size:12px;color:#aab4c3}
+ a.btn{display:inline-block;margin:6px 10px 0 0;background:#4cc2ff;color:#04131c;padding:9px 16px;border-radius:6px;font-weight:700;text-decoration:none}
+ .state{font-weight:700} .done{color:#5fd38d} .failed{color:#ff5a5f}
+ table{border-collapse:collapse} td{padding:3px 14px 3px 0}
+</style></head>
+<body><main>
+<h1>Run __JOB__</h1>
+<div class="card">State: <span class="state" id="st">...</span> <span id="el"></span>
+  <div id="links"></div><table id="sum"></table></div>
+<div class="card"><b>Live log</b><pre id="log"></pre></div>
+</main>
+<script>
+const job = "__JOB__";
+async function poll() {
+  const s = await (await fetch(`/api/jobs/${job}`)).json();
+  const st = document.getElementById("st"); st.textContent = s.state; st.className = "state " + s.state;
+  if (s.started) document.getElementById("el").textContent = `(${Math.round(((s.finished || Date.now()/1000) - s.started) / 60)} min)`;
+  document.getElementById("log").textContent = s.log_tail || "";
+  if (s.state === "done") {
+    document.getElementById("links").innerHTML =
+      `<a class="btn" href="/api/jobs/${job}/scan.ply">Download PLY</a>` +
+      `<a class="btn" href="/viewer/?run=/jobs/${job}/replay/">Open 3D replay</a>` +
+      `<a class="btn" href="/jobs/${job}/report.json">Run report (JSON)</a>`;
+    const r = await (await fetch(`/jobs/${job}/report.json`)).json();
+    document.getElementById("sum").innerHTML =
+      `<tr><td>Time to full scan</td><td>${(r.time_to_full_scan_s/60).toFixed(1)} min</td></tr>` +
+      `<tr><td>Scanner frames</td><td>${r.frames}</td></tr>` +
+      `<tr><td>Collisions</td><td>${r.collisions.length}</td></tr>` +
+      `<tr><td>Output points</td><td>${r.output.output_points.toLocaleString()}</td></tr>`;
+    return;
+  }
+  if (s.state !== "failed") setTimeout(poll, 5000);
+}
+poll();
+</script></body></html>

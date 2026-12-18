@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hangar scan run replay</title>
+<meta name="claude:search" content="Interactive 3D replay of an autonomous scan of a Boeing 787 in an aircraft hangar by four drones, two ground rovers and four roof lidars. Play, fast-forward and scrub the timeline while the stitched point cloud builds up, with robot paths, sensor fields of view, floor fiducials and collisions shown. Dark technical viewer similar to a robotics simulation dashboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#2b3340; --ink:#d7dde6; --dim:#8b96a8; --accent:#4cc2ff; --warn:#ff5a5f; --ok:#5fd38d; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; overflow:hidden; }
+  #view { position:absolute; inset:0; }
+  .panel { position:absolute; background:rgba(22,27,34,.92); border:1px solid var(--line); border-radius:8px; padding:10px 12px; backdrop-filter:blur(4px); }
+  #info { top:12px; left:12px; width:300px; max-height:calc(100% - 310px); overflow:auto; }
+  #info h1 { font-size:14px; margin:0 0 6px; letter-spacing:.02em; }
+  #info .sub { color:var(--dim); font-size:12px; margin-bottom:8px; }
+  .kv { display:grid; grid-template-columns:1fr auto; gap:2px 10px; font-variant-numeric:tabular-nums; }
+  .kv span:nth-child(odd) { color:var(--dim); }
+  #layers { top:12px; right:12px; width:210px; }
+  #layers label { display:flex; gap:8px; align-items:center; padding:2px 0; cursor:pointer; }
+  #layers h2, #info h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:8px 0 4px; font-weight:600; }
+  #bar { left:12px; right:12px; bottom:12px; display:flex; gap:10px; align-items:center; }
+  button, select { background:#202734; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:5px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  #scrub { flex:1; accent-color:var(--accent); }
+  #clock { font-variant-numeric:tabular-nums; min-width:150px; text-align:right; }
+  #log { bottom:76px; left:12px; width:300px; height:210px; overflow:auto; font-size:12px; }
+  #log div { padding:2px 0; border-bottom:1px solid #1f2630; }
+  .col { color:var(--warn); }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 10px; margin-top:6px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  #loading { position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); font-size:14px; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="loading">Loading run data...</div>
+
+<div class="panel" id="info">
+  <h1>Hangar Scan - autonomous run</h1>
+  <div class="sub" id="subtitle"></div>
+  <div class="kv">
+    <span>Sim time</span><span id="k_t">-</span>
+    <span>Scanner frames</span><span id="k_f">-</span>
+    <span>Fiducial sightings</span><span id="k_tag">-</span>
+    <span>Collisions</span><span id="k_c">-</span>
+    <span>Output points</span><span id="k_p">-</span>
+    <span>Time to full scan</span><span id="k_ts">-</span>
+  </div>
+  <h2>Robots</h2>
+  <div class="kv" id="robots"></div>
+  <div class="legend" id="legend"></div>
+</div>
+
+<div class="panel" id="log"><b>Run log</b></div>
+
+<div class="panel" id="layers">
+  <h2>Layers</h2>
+  <label><input type="checkbox" id="L_hangar" checked> Hangar (cutaway)</label>
+  <label><input type="checkbox" id="L_object"> Object (ground truth)</label>
+  <label><input type="checkbox" id="L_cloud" checked> Point cloud (so far)</label>
+  <label><input type="checkbox" id="L_robots" checked> Robots</label>
+  <label><input type="checkbox" id="L_paths" checked> Paths</label>
+  <label><input type="checkbox" id="L_fov" checked> Sensor fields of view</label>
+  <label><input type="checkbox" id="L_tags" checked> Floor fiducials</label>
+  <label><input type="checkbox" id="L_roof" checked> Roof lidars</label>
+  <h2>Point colour</h2>
+  <select id="colormode"><option value="sensor">By robot</option><option value="height">By height</option></select>
+  <h2>View</h2>
+  <button id="v_reset">Reset</button> <button id="v_top">Top</button> <button id="v_follow">Follow</button>
+</div>
+
+<div class="panel" id="bar">
+  <button id="play">Play</button>
+  <select id="speed">
+    <option value="1">1x</option><option value="10">10x</option><option value="30" selected>30x</option>
+    <option value="100">100x</option><option value="300">300x</option>
+  </select>
+  <button id="toend">Jump to end</button>
+  <input type="range" id="scrub" min="0" max="1000" value="0">
+  <div id="clock">0:00 / 0:00</div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+// Data location: ?run=<folder>, default "run/". Files: replay.json, cloud.bin, hangar.stl, object.stl, models/*.glb
+const base = new URLSearchParams(location.search).get("run") || "run/";
+const COLORS = ["#4cc2ff","#ffb547","#b38cff","#5fd38d","#ff7ab6","#e5e06a","#7ad7d0","#ff8f5a"];
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.getElementById("view").appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0e1116);
+// world frame: x, y on the floor, z up (as in the STL files)
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x303540, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(30, -40, 60); scene.add(sun);
+addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+const groups = {};
+for (const k of ["hangar","object","cloud","robots","paths","fov","tags","roof"]) { groups[k] = new THREE.Group(); scene.add(groups[k]); }
+for (const k in groups) {
+  const cb = document.getElementById("L_" + k);
+  if (cb) { groups[k].visible = cb.checked; cb.onchange = () => groups[k].visible = cb.checked; }
+}
+
+// binary files are fetched as-is; hosts that only serve text get "<name>.b64.txt" copies
+async function getBin(name) {
+  let r = await fetch(base + name).catch(() => null);
+  if (r && r.ok) return await r.arrayBuffer();
+  r = await fetch(base + name + ".b64.txt");
+  if (!r.ok) throw new Error("missing " + name);
+  const b = atob((await r.text()).trim()), u = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  return u.buffer;
+}
+const R = await (await fetch(base + "replay.json")).json();
+document.getElementById("subtitle").textContent = R.meta.object + " - " + R.meta.note;
+const T_END = R.meta.time_to_full_scan_s;
+document.getElementById("k_ts").textContent = (T_END / 60).toFixed(1) + " min";
+document.getElementById("k_p").textContent = R.meta.output_points.toLocaleString();
+
+// ---------- hangar and object meshes
+const stl = new STLLoader();
+async function addSTL(name, group, mat) {
+  try { const g = stl.parse(await getBin(name)); g.computeVertexNormals(); group.add(new THREE.Mesh(g, mat)); } catch (e) { console.warn(e); }
+}
+await addSTL("hangar.stl", groups.hangar, new THREE.MeshStandardMaterial({ color:0x8090a8, side:THREE.BackSide, transparent:true, opacity:0.35, roughness:0.9 }));
+await addSTL("object.stl", groups.object, new THREE.MeshStandardMaterial({ color:0xc9ced6, transparent:true, opacity:0.25, roughness:0.8 }));
+
+// ---------- robots: real product models (GLB), loaded per kind
+const gltf = new GLTFLoader();
+const modelCache = {};
+function loadModel(name) {
+  if (!modelCache[name]) modelCache[name] = getBin("models/" + name + ".glb")
+    .then(buf => new Promise(res => gltf.parse(buf, "", g => res(g.scene), () => res(null)))).catch(() => null);
+  return modelCache[name];
+}
+const rids = Object.keys(R.robots);
+const robotObj = {}, fovObj = {}, joints = {};
+const robotsKV = document.getElementById("robots"), legend = document.getElementById("legend");
+for (const [i, rid] of rids.entries()) {
+  const r = R.robots[rid]; r.color = COLORS[i % COLORS.length];
+  const g = new THREE.Group();
+  const m = await loadModel(r.kind === "drone" ? "freefly_astro_max" : "clearpath_husky_a300");
+  if (m) g.add(m.clone(true)); else g.add(new THREE.AxesHelper(0.8));
+  const sensor = await loadModel("photoneo_motioncam3d_lplus");
+  const scan = sensor ? sensor.clone(true) : new THREE.AxesHelper(0.4);
+  scan.position.set(0, 0, r.kind === "drone" ? -0.30 : 1.0);
+  g.add(scan);
+  const lid = await loadModel("livox_mid360");
+  if (lid) { const l = lid.clone(true); l.position.set(0, 0, r.kind === "drone" ? 0.18 : 0.45); g.add(l); }
+  // articulated parts, driven from the run data each frame (rule 16: joint movement)
+  joints[rid] = {
+    scanner: scan,
+    mast: [1, 2, 3].map(k => g.getObjectByName("mast_stage_" + k)).filter(Boolean),
+    head: g.getObjectByName("pan_tilt_head"),
+  };
+  groups.robots.add(g); robotObj[rid] = g;
+  // path
+  const pts = r.track.map(p => new THREE.Vector3(p[1], p[2], p[3]));
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color:r.color, transparent:true, opacity:0.7 }));
+  groups.paths.add(line);
+  // scanner frustum (MotionCam-3D L+: 45 x 34 deg, 1.30 - 3.78 m)
+  fovObj[rid] = makeFrustum(r.color);
+  groups.fov.add(fovObj[rid]);
+  robotsKV.insertAdjacentHTML("beforeend", `<span><i style="display:inline-block;width:9px;height:9px;background:${r.color};border-radius:2px;margin-right:5px"></i>${rid}</span><span id="bat_${rid}">-</span>`);
+}
+function makeFrustum(color) {
+  const n = 1.30, f = 3.78, ax = Math.tan(22.5 * Math.PI / 180), ay = Math.tan(17 * Math.PI / 180);
+  const c = (d) => [[-ax*d,-ay*d,d],[ax*d,-ay*d,d],[ax*d,ay*d,d],[-ax*d,ay*d,d]];
+  const N = c(n), F = c(f), O = [0,0,0], v = [];
+  for (let k = 0; k < 4; k++) { v.push(...O, ...F[k]); v.push(...N[k], ...N[(k+1)%4]); v.push(...F[k], ...F[(k+1)%4]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+  const fr = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent:true, opacity:0.9 }));
+  fr.matrixAutoUpdate = false; fr.visible = false; return fr;
+}
+
+// ---------- roof lidars and their field of view band (360 x -7..52 deg, mounted upside down)
+for (const T of R.roof_lidars) {
+  const m4 = mat4From34(T);
+  const lid = await loadModel("livox_mid360");
+  const g = new THREE.Group(); g.matrixAutoUpdate = false; g.matrix.copy(m4);
+  if (lid) g.add(lid.clone()); else g.add(new THREE.AxesHelper(0.6));
+  const cone = new THREE.Mesh(fovBand(14), new THREE.MeshBasicMaterial({ color:0x4cc2ff, transparent:true, opacity:0.06, side:THREE.DoubleSide, depthWrite:false }));
+  g.add(cone); groups.roof.add(g);
+}
+function fovBand(r) {
+  const seg = 48, lo = -7 * Math.PI / 180, hi = 52 * Math.PI / 180, v = [], idx = [];
+  for (let i = 0; i <= seg; i++) { const a = i / seg * 2 * Math.PI;
+    for (const e of [lo, hi]) v.push(r * Math.cos(e) * Math.cos(a), r * Math.cos(e) * Math.sin(a), r * Math.sin(e)); }
+  for (let i = 0; i < seg; i++) { const k = 2 * i; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.setIndex(idx); return g;
+}
+function mat4From34(T) { const m = new THREE.Matrix4(); m.set(...T[0], ...T[1], ...T[2], 0, 0, 0, 1); return m; }
+
+// ---------- floor fiducials (AprilTag decals, 1 m grid)
+{
+  const tg = R.tags, n = tg.length / 2;
+  const inst = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 0.16), new THREE.MeshBasicMaterial({ color:0xffffff }), n);
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) { m.makeTranslation(tg[2*i], tg[2*i+1], 0.004); inst.setMatrixAt(i, m); }
+  groups.tags.add(inst);
+}
+
+// ---------- collisions
+const colG = new THREE.Group(); scene.add(colG);
+for (const c of R.collisions) {
+  const s = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 8), new THREE.MeshBasicMaterial({ color:0xff5a5f, transparent:true, opacity:0.8 }));
+  s.position.set(...c.pos); s.userData.t = c.t; s.visible = false; colG.add(s);
+}
+document.getElementById("k_c").textContent = R.collisions.length;
+
+// ---------- point cloud, revealed in capture order
+const buf = await getBin("cloud.bin");
+const nPts = buf.byteLength / 16;   // float32 x, y, z, time
+const f32 = new Float32Array(buf);
+const pos = new Float32Array(nPts * 3), col = new Float32Array(nPts * 3), ptT = new Float32Array(nPts), ptR = new Uint8Array(nPts);
+const tagBuf = await getBin("cloud_tags.bin");
+const tagArr = new Uint8Array(tagBuf);
+for (let i = 0; i < nPts; i++) { pos[3*i] = f32[4*i]; pos[3*i+1] = f32[4*i+1]; pos[3*i+2] = f32[4*i+2]; ptT[i] = f32[4*i+3]; ptR[i] = tagArr[i]; }
+// sort by reveal time so a draw range shows "everything so far"
+const order = [...Array(nPts).keys()].sort((a, b) => ptT[a] - ptT[b]);
+const P2 = new Float32Array(nPts * 3), T2 = new Float32Array(nPts), R2 = new Uint8Array(nPts);
+order.forEach((j, i) => { P2.set(pos.subarray(3*j, 3*j+3), 3*i); T2[i] = ptT[j]; R2[i] = ptR[j]; });
+const cg = new THREE.BufferGeometry();
+cg.setAttribute("position", new THREE.BufferAttribute(P2, 3));
+cg.setAttribute("color", new THREE.BufferAttribute(col, 3));
+const cloud = new THREE.Points(cg, new THREE.PointsMaterial({ size:0.035, vertexColors:true, sizeAttenuation:true }));
+groups.cloud.add(cloud);
+function recolor() {
+  const mode = document.getElementById("colormode").value, c = new THREE.Color();
+  const zmax = R.meta.zmax || 17;
+  for (let i = 0; i < nPts; i++) {
+    if (mode === "height") c.setHSL(0.66 - 0.66 * Math.min(1, P2[3*i+2] / zmax), 0.75, 0.55);
+    else c.set(COLORS[(R2[i] - 1 + 8) % 8]);
+    col[3*i] = c.r; col[3*i+1] = c.g; col[3*i+2] = c.b;
+  }
+  cg.attributes.color.needsUpdate = true;
+}
+recolor(); document.getElementById("colormode").onchange = recolor;
+legend.innerHTML = rids.map(r => `<span><i style="background:${R.robots[r].color}"></i>${r}</span>`).join("");
+
+// ---------- log
+const logEl = document.getElementById("log");
+const events = R.events;
+// ---------- playback
+let t = 0, playing = false, follow = false;
+const scrub = document.getElementById("scrub");
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+document.getElementById("play").onclick = () => { playing = !playing; document.getElementById("play").textContent = playing ? "Pause" : "Play"; };
+document.getElementById("toend").onclick = () => setT(T_END);
+scrub.oninput = () => setT(scrub.value / 1000 * T_END);
+addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); document.getElementById("play").click(); } });
+document.getElementById("v_reset").onclick = () => { follow = false; camera.position.set(-45, -60, 45); controls.target.set(0, 0, 4); };
+document.getElementById("v_top").onclick = () => { follow = false; camera.position.set(0, -0.01, 95); controls.target.set(0, 0, 0); };
+document.getElementById("v_follow").onclick = () => { follow = !follow; };
+document.getElementById("v_reset").click();
+
+function interp(track, t) {
+  let lo = 0, hi = track.length - 1;
+  if (t <= track[0][0]) return track[0];
+  if (t >= track[hi][0]) return track[hi];
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (track[m][0] <= t) lo = m; else hi = m; }
+  const a = track[lo], b = track[hi], u = (t - a[0]) / Math.max(1e-6, b[0] - a[0]);
+  return [t, a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]), a[3] + u * (b[3] - a[3]), b[4]];
+}
+const caps = R.captures.slice().sort((a, b) => a[0] - b[0]);   // [t, rid, T34, ntags]
+let shownEvents = 0;
+function setT(nt) {
+  t = Math.max(0, Math.min(T_END, nt));
+  scrub.value = Math.round(t / T_END * 1000);
+  document.getElementById("clock").textContent = `${fmt(t)} / ${fmt(T_END)}`;
+  document.getElementById("k_t").textContent = t.toFixed(1) + " s";
+  // robots
+  for (const rid of rids) {
+    const p = interp(R.robots[rid].track, t);
+    const g = robotObj[rid];
+    g.position.set(p[1], p[2], p[3]); g.rotation.set(0, 0, p[4]);
+    const bat = R.robots[rid].battery_per_s ? Math.max(0, 100 - t * R.robots[rid].battery_per_s * 100) : null;
+    const el = document.getElementById("bat_" + rid); if (el && bat !== null) el.textContent = bat.toFixed(0) + "% battery";
+  }
+  // last capture per robot within 0.6 s -> show its scanner frustum
+  let nf = 0, ntag = 0; const last = {};
+  for (const c of caps) { if (c[0] > t) break; nf++; ntag += c[3]; last[c[1]] = c; }
+  for (const rid of rids) {
+    const c = last[rid], fr = fovObj[rid];
+    if (c && t - c[0] < 0.6) { fr.matrix.copy(mat4From34(c[2])); fr.visible = true; } else fr.visible = false;
+    // drive the articulated parts from the scanner pose the run recorded
+    const j = joints[rid];
+    if (j && c) {
+      const M = mat4From34(c[2]);
+      const sp = new THREE.Vector3().setFromMatrixPosition(M);
+      const g = robotObj[rid];
+      if (R.robots[rid].kind === "rover") {
+        const h = Math.max(0.9, sp.z - g.position.z);      // mast extension above the deck
+        j.mast.forEach((seg, k) => { seg.position.z = (k / 3) * (h - 0.45) + 0.2; });
+        if (j.head) j.head.position.z = h;
+        j.scanner.position.z = h;
+      }
+      // aim the scanner body along the optical axis of that capture
+      const dir = new THREE.Vector3(M.elements[2], M.elements[6], M.elements[10]);
+      const lp = j.scanner.getWorldPosition(new THREE.Vector3()).add(dir);
+      j.scanner.lookAt(lp);
+    }
+  }
+  document.getElementById("k_f").textContent = nf.toLocaleString();
+  document.getElementById("k_tag").textContent = ntag.toLocaleString();
+  // cloud revealed up to time t
+  let lo = 0, hi = nPts; while (lo < hi) { const m = (lo + hi) >> 1; if (T2[m] <= t) lo = m + 1; else hi = m; }
+  cg.setDrawRange(0, lo);
+  for (const s of colG.children) s.visible = s.userData.t <= t;
+  // log lines up to time t
+  const due = events.filter(e => e.t <= t);
+  if (due.length !== shownEvents) {
+    logEl.innerHTML = "<b>Run log</b>" + due.slice(-60).map(e => `<div class="${e.msg.includes("COLLISION") ? "col" : ""}">${fmt(e.t)} ${e.msg}</div>`).join("");
+    logEl.scrollTop = logEl.scrollHeight; shownEvents = due.length;
+  }
+}
+setT(0);
+document.getElementById("loading").remove();
+
+let prev = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = (now - prev) / 1000; prev = now;
+  if (playing) { setT(t + dt * Number(document.getElementById("speed").value)); if (t >= T_END) { playing = false; document.getElementById("play").textContent = "Play"; } }
+  if (follow) { const g = robotObj[rids[0]]; controls.target.lerp(g.position, 0.1); }
+  controls.update(); renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

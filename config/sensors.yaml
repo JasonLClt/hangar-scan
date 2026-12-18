@@ -1,0 +1,122 @@
+# Hangar Scan Challenge - sensor configuration
+# One entry per sensor model, then the list of every installed sensor (max 20).
+#
+# "datasheet" values are copied from the manufacturer's page (link given).
+# "sim" values are what the simulator actually uses. Per the judging notes,
+# these are deliberately WORSE than the datasheet (realistic tolerances,
+# not best case): noise x1.5, plus a per-unit calibration bias and dropout.
+# Values marked "estimated" are not on the public datasheet page and must be
+# confirmed from the downloadable PDF before submission.
+
+models:
+
+  photoneo_motioncam3d_lplus:
+    make: Photoneo (Zebra Technologies)
+    model: MotionCam-3D L+
+    type: parallel structured light, area 3D camera, works in motion
+    datasheet_url: https://photoneo.com/products/motioncam-3d-l-2
+    datasheet:
+      range_m: [1.30, 3.78]
+      resolution_px: [1680, 1200]          # static; dynamic up to the same
+      point_size_mm: 1.15                  # at z = 1.944 m, 2 Mpix
+      accuracy_mm: {camera_mode: 2.05, scanner_mode: 1.50}
+      temporal_noise_mm: {camera_mode: 0.55, scanner_mode: 0.40}
+      max_fps: 20
+      acquisition_time_ms: 20
+      max_relative_speed_m_s: 40
+      weight_g: 1150
+      dimensions_mm: [86, 68, 628]
+      baseline_mm: 550
+    # Photoneo does not print an angle of view, but it does print the point
+    # spacing and the depth-map resolution, which give it: 1.150 mm at
+    # z = 1944 mm over 1680 x 1200 points is a 1932 x 1380 mm area at that
+    # distance, so the angle of view is 52.8 x 39.1 degrees.
+    fov_deg: [52.8, 39.1]
+    sim:
+      mode: camera_mode                    # sensor is moving, so dynamic mode
+      resolution_px: [1120, 800]           # conservative dynamic resolution
+      range_m: [1.30, 3.78]
+      noise_sigma_mm: 0.83                 # 1.5 x 0.55 mm temporal noise
+      noise_growth: quadratic_with_range   # sigma scales with (z / 1.944 m)^2
+      calib_bias_mm: 1.0                   # constant per-unit offset, random direction
+      incidence_cutoff_deg: 75             # no return beyond this angle to the surface normal
+      dropout_fraction: 0.03
+      fps: 10                              # half of max, for processing headroom
+    power: PoE IEEE 802.3at, 33 W (from M+ listing; confirm for L+)
+
+  livox_mid360:
+    make: Livox
+    model: Mid-360
+    type: hybrid solid-state lidar, non-repetitive scan
+    datasheet_url: https://www.livoxtech.com/mid-360/specs
+    datasheet:
+      range_m: {at_10pct_reflectivity: 40, at_80pct_reflectivity: 70}
+      min_range_m: 0.1
+      fov_deg: {horizontal: 360, vertical_min: -7, vertical_max: 52}
+      range_precision_1sigma_m: {at_10m: 0.02, at_0p2m: 0.03}
+      angular_precision_1sigma_deg: 0.15
+      point_rate_hz: 200000
+      frame_rate_hz: 10
+      weight_g: 265
+      imu: built in
+    sim:
+      range_m: [0.1, 40]
+      range_sigma_m: 0.03                  # 1.5 x datasheet
+      angular_sigma_deg: 0.2
+      points_per_frame: 20000
+      frame_rate_hz: 10
+      dropout_fraction: 0.05
+    use: object search, obstacle map and robot tracking only.
+         Lidar points are never written to the output PLY (too noisy for 3 mm coverage).
+
+installed:
+  # id, model, mounted on, purpose
+  # Four hang inverted at 12 m (FOV 52 deg below horizontal to 7 deg above:
+  # floor, free space and object sides). Two sit upright on columns at 5 m, where
+  # the same FOV points upward and covers structure taller than the roof mounts.
+  - {id: roof_lidar_1, model: livox_mid360, mount: "roof truss (-18, -16, 12) m, inverted", purpose: search, mapping, anchor surface}
+  - {id: roof_lidar_2, model: livox_mid360, mount: "roof truss (18, -16, 12) m, inverted", purpose: search, mapping, anchor surface}
+  - {id: roof_lidar_3, model: livox_mid360, mount: "roof truss (-18, 16, 12) m, inverted", purpose: search, mapping, anchor surface}
+  - {id: roof_lidar_4, model: livox_mid360, mount: "roof truss (18, 16, 12) m, inverted", purpose: search, mapping, anchor surface}
+  - {id: column_lidar_1, model: livox_mid360, mount: "column (-25, -20, 5) m, upright", purpose: anchor surface for tall structure}
+  - {id: column_lidar_2, model: livox_mid360, mount: "column (25, -20, 5) m, upright", purpose: anchor surface for tall structure}
+  - {id: column_lidar_3, model: livox_mid360, mount: "column (-25, 20, 5) m, upright", purpose: anchor surface for tall structure}
+  - {id: column_lidar_4, model: livox_mid360, mount: "column (25, 20, 5) m, upright", purpose: anchor surface for tall structure}
+  - {id: drone_1_scanner, model: photoneo_motioncam3d_lplus, mount: drone_1, purpose: surface scan}
+  - {id: drone_1_lidar,   model: livox_mid360,              mount: drone_1, purpose: drone SLAM + collision avoidance}
+  - {id: drone_2_scanner, model: photoneo_motioncam3d_lplus, mount: drone_2, purpose: surface scan}
+  - {id: drone_2_lidar,   model: livox_mid360,              mount: drone_2, purpose: drone SLAM + collision avoidance}
+  - {id: drone_3_scanner, model: photoneo_motioncam3d_lplus, mount: drone_3, purpose: surface scan}
+  - {id: drone_3_lidar,   model: livox_mid360,              mount: drone_3, purpose: drone SLAM + collision avoidance}
+  - {id: drone_4_scanner, model: photoneo_motioncam3d_lplus, mount: drone_4, purpose: surface scan}
+  - {id: drone_4_lidar,   model: livox_mid360,              mount: drone_4, purpose: drone SLAM + collision avoidance}
+  - {id: rover_1_scanner, model: photoneo_motioncam3d_lplus, mount: "rover_1, tilting mast, upward", purpose: underside scan}
+  - {id: rover_1_lidar,   model: livox_mid360,              mount: rover_1, purpose: rover SLAM + collision avoidance}
+  - {id: rover_2_scanner, model: photoneo_motioncam3d_lplus, mount: "rover_2, tilting mast, upward", purpose: underside scan}
+  - {id: rover_2_lidar,   model: livox_mid360,              mount: rover_2, purpose: rover SLAM + collision avoidance}
+  # total: 20 of 20 perception sensors (6 MotionCam-3D L+ scanners, 14 Livox Mid-360 lidars:
+  #   4 inverted roof, 4 upright column, 4 drone, 2 rover)
+
+platforms:
+  # Not perception sensors; listed so the simulator uses real limits.
+  drone:
+    make: Freefly Systems
+    model: Astro Max
+    datasheet_url: https://freeflysystems.com/astro/specs
+    max_payload_kg: 3.0
+    flight_time_min: {no_payload: 39, max_payload: 20}
+    max_horizontal_speed_m_s: 15
+    takeoff_weight_kg: 8.7
+    payload_interface: Smart Dovetail (open third-party interface)
+    sim: {scan_speed_m_s: 0.8, transit_speed_m_s: 4.0, max_accel_m_s2: 2.0,
+          pose_drift: "1 cm/s of flight before lidar-SLAM correction", battery_min: 22}
+    payload_mass_kg: "1.15 scanner + 0.27 lidar + ~0.6 computer and mount = ~2.0 (estimated)"
+  rover:
+    make: Clearpath Robotics
+    model: Husky A300
+    datasheet_url: https://clearpathrobotics.com/husky
+    max_speed_m_s: 2.0
+    max_payload_kg: 100
+    runtime_h: 8
+    dimensions_mm: [990, 698, 381]
+    sim: {scan_speed_m_s: 0.6, transit_speed_m_s: 1.5, wheel_odometry_drift_pct: 2.0}

@@ -1,0 +1,8 @@
+out/
+jobs/
+__pycache__/
+*.pyc
+viewer/vendor/
+viewer/run/
+data/b787_10.stl
+data/gmr_sample_scan.ply

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hangar Scan - upload</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ body{margin:0;background:#0e1116;color:#d7dde6;font:15px/1.5 ui-sans-serif,system-ui,sans-serif}
+ main{max-width:720px;margin:48px auto;padding:0 20px}
+ h1{font-size:24px;margin:0 0 6px} p{color:#8b96a8}
+ form{background:#161b22;border:1px solid #2b3340;border-radius:10px;padding:20px;margin-top:20px}
+ label{display:block;margin:12px 0 4px;font-weight:600} input{color:#d7dde6}
+ button{margin-top:18px;background:#4cc2ff;color:#04131c;border:0;border-radius:6px;padding:10px 18px;font-weight:700;cursor:pointer}
+ .note{font-size:13px;color:#8b96a8;margin-top:14px}
+ a{color:#4cc2ff}
+</style></head>
+<body><main>
+<h1>Hangar Scan Challenge - autonomous scan</h1>
+<p>Upload one object STL. The system places it in the hangar, finds it with the roof lidars,
+plans and flies 4 drones and 2 rovers, stitches the scans and returns one PLY point cloud in the
+hangar world frame. The run is fully autonomous; there are no per-object settings.</p>
+<form id="f">
+  <label>Object STL (required)</label><input type="file" name="object_stl" accept=".stl" required>
+  <label>Hangar STL (optional, default: the challenge hangar)</label><input type="file" name="hangar_stl" accept=".stl">
+  <button type="submit">Start run</button>
+  <div class="note">Background mode: a run takes about 30-50 minutes on this machine. You get a status page
+  with a live log; the PLY, the run report and a 3D replay with fast-forward appear there when the run is complete.
+  Keep the status page URL.</div>
+</form>
+<p class="note">Rule note: the object STL goes only to the simulator's truth side (ray casting and collision
+checks). The scanning pipeline sees only simulated sensor data and the hangar STL.</p>
+</main>
+<script>
+document.getElementById("f").onsubmit = async e => {
+  e.preventDefault();
+  const r = await fetch("/api/jobs", { method:"POST", body:new FormData(e.target) });
+  const j = await r.json(); location.href = j.status_url;
+};
+</script></body></html>
