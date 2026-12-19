@@ -68,7 +68,7 @@ jobs:
           for i in 1 2 3 4 5; do
             rm -rf pages && git clone --depth 1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pages
             mkdir -p pages/runs && rm -rf "pages/runs/$N" && cp -r replay "pages/runs/$N"
-            cp viewer/index.html pages/index.html && cp -r viewer/models pages/
+            cp viewer/index.html pages/index.html && cp -r viewer/models viewer/lib pages/
             (cd pages && git add -A && git commit -qm "Replay for issue #$N" && git push -q) && { ok=1; break; }
             sleep 10
           done
