@@ -75,14 +75,21 @@ uvicorn space.app:app --host 0.0.0.0 --port 7860
 | `docs/demo.mp4` | - | 58 s demo video of the 787 run |
 | `space/` | - | web service for the shareable link |
 
-## Shareable link (Hugging Face Space)
+## Shareable link (judges)
 
-`.github/workflows/deploy-space.yml` publishes this repo to a Hugging Face Space
-(Docker SDK, free CPU hardware) on every push to `main`. It needs one repository
-secret, `HF_TOKEN`, a Hugging Face token with write access; the Space is
-`<your HF user>/hangar-scan` unless a repository variable `HF_SPACE` names another.
-The Space serves `space/app.py`: upload an STL, the run starts in the background,
-and the page links to the PLY, the run report and the 3D replay when done.
+**Link:** https://github.com/JasonLClt/hangar-scan/issues/new?template=scan-request.yml
+
+Open a "Scan an object" issue and drag the object STL (or a .zip of it) into the form. A
+GitHub-hosted runner runs the whole autonomous mission in the background
+(`.github/workflows/scan-request.yml`) and replies on the issue with:
+
+* the stitched point cloud `scan.ply` (hangar world frame, metres) as a download on the run page,
+* the run report (time to full scan, frames, collision log),
+* a link to the 3D replay on GitHub Pages: product models, joint motion, paths, sensor
+  fields of view, fiducials and collisions.
+
+A small part takes about 10 minutes, an airliner about 90. Comment `/rescan` on the issue to
+run it again. Example replay (Boeing 787-10): https://jasonlclt.github.io/hangar-scan/?run=runs/787/
 
 ## Product models in the viewer
 
