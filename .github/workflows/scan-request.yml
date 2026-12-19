@@ -62,15 +62,17 @@ jobs:
           retention-days: 30
       - name: Publish the replay to GitHub Pages
         run: |
-          git config user.name "hangar-scan bot"
-          git config user.email "actions@users.noreply.github.com"
+          git config --global user.name "hangar-scan bot"
+          git config --global user.email "actions@users.noreply.github.com"
+          ok=0
           for i in 1 2 3 4 5; do
             rm -rf pages && git clone --depth 1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pages
             mkdir -p pages/runs && rm -rf "pages/runs/$N" && cp -r replay "pages/runs/$N"
             cp viewer/index.html pages/index.html && cp -r viewer/models pages/
-            (cd pages && git add -A && git commit -qm "Replay for issue #$N" && git push -q) && break
+            (cd pages && git add -A && git commit -qm "Replay for issue #$N" && git push -q) && { ok=1; break; }
             sleep 10
           done
+          [ "$ok" = 1 ] || { echo "could not publish the replay"; exit 1; }
       - name: Reply with the results
         run: |
           python tools/issue_report.py out/work "$RUN_URL" "$PAGES" "$N" > reply.md
