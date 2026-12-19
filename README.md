@@ -72,6 +72,7 @@ uvicorn space.app:app --host 0.0.0.0 --port 7860
 | `tools/make_robust.py` | test data | eight varied test objects (tiny, tall, flat, hollow, overhang, near wall, yawed jet) |
 | `tools/run_robust.sh` | test | runs and scores a list of test objects |
 | `viewer/` | - | three.js replay viewer and product models |
+| `docs/demo.mp4` | - | 58 s demo video of the 787 run |
 | `space/` | - | web service for the shareable link |
 
 ## Shareable link (Hugging Face Space)
@@ -82,3 +83,10 @@ secret, `HF_TOKEN`, a Hugging Face token with write access; the Space is
 `<your HF user>/hangar-scan` unless a repository variable `HF_SPACE` names another.
 The Space serves `space/app.py`: upload an STL, the run starts in the background,
 and the page links to the PLY, the run report and the 3D replay when done.
+
+## Product models in the viewer
+
+* Freefly Astro Max: vendor CAD (890-00213 Assembly Astro Max, STEP from Freefly's Astro drawings and CAD page), tessellated and reduced.
+* Livox Mid-360: vendor CAD (mid-360-asm, STEP from the Livox downloads centre), tessellated and reduced.
+* Clearpath Husky A300: Clearpath's published robot description meshes, with the mast and pan-tilt as moving joints.
+* Photoneo MotionCam-3D L+: built to the published 628 x 86 x 68 mm housing and 550 mm baseline (vendor CAD sits behind a registration form).
