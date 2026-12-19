@@ -42,7 +42,7 @@ python -m hangarscan.replay --work out/work --hangar data/hangar.stl --object pa
 python -m http.server -d viewer 8000     # then open http://localhost:8000/?run=run/
 ```
 
-## Shareable link (background mode)
+## Web app (optional, self-hosted)
 
 `space/` holds a FastAPI app (Hugging Face Space, Docker SDK; see `Dockerfile`).
 Upload an object STL, follow the live log, then download the PLY, the JSON
