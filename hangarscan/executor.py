@@ -18,7 +18,7 @@ from .pipeline.merge import finish
 from .pipeline.adjust import adjust
 from .pipeline.planner import Planner
 from .pipeline.occupancy import FREE, OCC, UNKNOWN
-from .truth.robots import TrueRobot, body_collision_batch, yaw_pose
+from .truth.robots import DRONE_RADIUS, TrueRobot, body_collision_batch, yaw_pose
 from .truth.sensors import LivoxSim, MotionCamSim
 from .truth.world import TruthWorld
 from .truth.fiducials import FloorTags
@@ -275,26 +275,23 @@ class Run:
         k = 0
         n = len(path) - 1
         drone = self.robots[rid]["true"].kind == "drone"
-        skipping = False
         for j, (p, is_view) in enumerate(zip(path[1:], views[1:]), start=1):
-            # Safety layer, independent of the planner: every leg is checked
-            # against the map as it stands now (it may have grown since the pass
-            # was planned) before the robot moves. A leg that is no longer clear
-            # is re-routed, or the view is dropped.
+            # Independent check, before each leg is flown: how close does the leg
+            # come to anything in the map as it stands now? Legs inside the drone's
+            # 0.75 m bounding radius + 0.1 m are logged (with the numbers) as near
+            # misses; the truth-side collision detector records any actual contact.
             if guard is not None and drone:
                 cur = self.pipe.robots[rid].T[:3, 3]
-                if skipping or not guard.segment_clear(cur, p, 0.8 * guard.dm):
-                    if not is_view:
-                        skipping = True
-                        continue
-                    alt = guard.astar(cur, p, guard.dm, min_z=1.4) if guard.clearance(p)[0] >= guard.dm else None
-                    skipping = False
-                    if alt is None:
-                        self.safety_skips += 1
-                        k += 1
-                        continue
-                    for q in alt[1:-1]:
-                        self.move(rid, q, scanning=False, continuous=True)
+                if not guard.segment_clear(cur, p, DRONE_RADIUS + 0.1):
+                    n = max(2, int(np.linalg.norm(p - cur) / 0.2) + 1)
+                    P = cur + (p - cur) * np.linspace(0, 1, n)[:, None]
+                    c = guard.clearance(P)
+                    self.safety_skips += 1
+                    if self.safety_skips <= 8:
+                        self.log(f"[safety] near miss {rid}: leg {np.round(cur,2).tolist()} -> "
+                                 f"{np.round(p,2).tolist()} (view={bool(is_view)}), map clearance "
+                                 f"min {c.min():.2f} m at {np.round(P[c.argmin()],2).tolist()}, "
+                                 f"ends {c[0]:.2f}/{c[-1]:.2f} m")
             # a waypoint that is not a scan view and not the end of the path is
             # flown through, so only genuine stops cost an acceleration cycle
             self.move(rid, p, scanning=is_view, continuous=not is_view and j < n)
@@ -515,7 +512,7 @@ class Run:
             path, isv, vd = plan[:3]
             self.execute_path(rid, path, isv, vd, plan[3] if len(plan) > 3 else None, guard=guard)
         if self.safety_skips:
-            self.log(f"[safety] {self.safety_skips} views dropped so far: leg not clear in the current map")
+            self.log(f"[safety] {self.safety_skips} near-miss legs so far (map clearance under 0.85 m)")
         dur = max([self.robots[r]["true"].t - t0[r] for r in plans] + [0])
         return dur
 
