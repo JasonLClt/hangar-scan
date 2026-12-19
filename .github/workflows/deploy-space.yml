@@ -2,9 +2,9 @@
 # shareable link. Needs one repository secret, HF_TOKEN (a Hugging Face token
 # with write access). Without it the job does nothing.
 name: Deploy to Hugging Face Space
+# Manual only: Hugging Face now requires a paid plan for Docker Spaces, so the
+# shareable link runs on GitHub instead (scan-request.yml).
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 jobs:
   deploy:

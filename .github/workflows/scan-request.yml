@@ -1,0 +1,81 @@
+# The shareable link: a judge opens a "Scan an object" issue with an STL attached.
+# This job runs the whole autonomous mission on a GitHub-hosted runner (background
+# mode), then replies on the issue with the PLY (as a run artifact), the run report
+# and a link to the 3D replay on GitHub Pages. Comment "/rescan" to run it again.
+name: Scan request
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: write
+  issues: write
+  actions: read
+jobs:
+  scan:
+    if: >-
+      contains(github.event.issue.labels.*.name, 'scan') &&
+      (github.event_name == 'issues' ||
+       (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/rescan')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      N: ${{ github.event.issue.number }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      PAGES: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space (a large object writes several GB of tiles)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Fetch the attached STL
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          printf '%s' "$BODY" > body.txt
+          if ! python tools/issue_scan.py body.txt in > fetch.txt; then
+            gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body "Could not start the scan: $(cat fetch.txt)"
+            exit 1
+          fi
+          gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body "Scan started. Progress: $RUN_URL. I will reply here when the point cloud is ready (about 10 min for a small part, about 90 min for an airliner)."
+      - name: Run the autonomous mission
+        run: |
+          mkdir -p out
+          python run.py --object in/object.stl --out out/scan.ply --work out/work 2>&1 | tee out/run.log
+          cp out/work/run_log.json out/
+      - name: Build the 3D replay
+        run: python -m hangarscan.replay --work out/work --object in/object.stl --dest replay
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scan-${{ github.event.issue.number }}
+          path: |
+            out/scan.ply
+            out/run_log.json
+            out/run.log
+          compression-level: 1
+          retention-days: 30
+      - name: Publish the replay to GitHub Pages
+        run: |
+          git config user.name "hangar-scan bot"
+          git config user.email "actions@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            rm -rf pages && git clone --depth 1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pages
+            mkdir -p pages/runs && rm -rf "pages/runs/$N" && cp -r replay "pages/runs/$N"
+            cp viewer/index.html pages/index.html && cp -r viewer/models pages/
+            (cd pages && git add -A && git commit -qm "Replay for issue #$N" && git push -q) && break
+            sleep 10
+          done
+      - name: Reply with the results
+        run: |
+          python tools/issue_report.py out/work "$RUN_URL" "$PAGES" "$N" > reply.md
+          gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body-file reply.md
+      - name: Report a failure
+        if: failure()
+        run: |
+          gh issue comment "$N" -R "$GITHUB_REPOSITORY" --body "The scan run failed. Log: $RUN_URL"

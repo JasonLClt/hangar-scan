@@ -1,0 +1,26 @@
+name: Scan an object
+description: Upload an object STL; the system finds it in the hangar, scans it autonomously and replies here with the PLY and a 3D replay.
+title: "Scan request"
+labels: ["scan"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **How it works.** Attach one object STL below (drag it into the box). If GitHub refuses the `.stl` extension, zip it first and attach the `.zip`.
+        A GitHub-hosted runner simulates the full mission: the robots search the hangar, scan the object, stitch the cloud, and the bot replies on this issue with:
+        * the stitched point cloud `scan.ply` (hangar world frame, metres),
+        * the run report (time to full scan, frames, collisions log),
+        * a link to the 3D replay (product models, joint motion, paths, sensor fields of view, fiducials, collisions).
+
+        A small part takes about 10 minutes; a 787-size object about 90 minutes. The STL is used only by the simulator that plays the real world; the scanning pipeline never reads it.
+  - type: textarea
+    id: stl
+    attributes:
+      label: Object STL
+      description: Drag the .stl (or a .zip containing it) into this box.
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Object name (optional)
